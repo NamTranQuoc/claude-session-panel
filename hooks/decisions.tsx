@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { On } from 'claude-code'
 
 import type { SessionPanelDecision, SessionPanelTab } from '../types'
-import { describeDecision, fit, inert, listDecisions, live, PANE, PLUGIN, quote } from './shared'
+import { describeDecision, fit, inert, listDecisions, PANE, PLUGIN, quote } from './shared'
 
 const tab = atom({ plugin: 'session-panel', key: 'tab' } as const, 'overview' as SessionPanelTab)
 const decisions = atom({ plugin: 'session-panel', key: 'decisions' } as const, [] as SessionPanelDecision[])
@@ -167,12 +167,11 @@ export const registerDecisions = (on: On) => {
     const selectedId = await read($, decisionId)
     const selected = list.find(d => d.id === selectedId)
     const readyCount = list.filter(d => answerOf(d).trim()).length
-    const isLocked = live.isMainRunning
 
     // Typed text that was not saved is saved first; Submit never needs an Enter. Sent, the answered items
     // leave the list: the prompt carries them whole. A dropped prompt keeps them (the host shows why).
+    // Mid-turn the host queues the prompt until the turn ends.
     const submit = async () => {
-      if (live.isMainRunning) return
       const pending = new Map(typed)
       typed.clear()
       let saved: SessionPanelDecision[] = []
@@ -234,10 +233,10 @@ export const registerDecisions = (on: On) => {
               ))}
             </Box>
             {/* Outside the bordered box: the host sizes an Input to the pane's full width. */}
-            {isLocked || !Input ? (
+            {!Input ? (
               <Text dimColor>
                 {answerOf(selected) ? `answer: ${answerOf(selected)} · ` : ''}
-                {isLocked ? 'main agent is running' : 'this surface has no text input'}
+                this surface has no text input
               </Text>
             ) : (
               // The host empties a field once Enter is handled, before or after the redraw that brings
@@ -256,11 +255,7 @@ export const registerDecisions = (on: On) => {
         ) : null}
         <Box marginTop={1} justifyContent="space-between">
           <Text dimColor>{`${readyCount} answer${readyCount === 1 ? '' : 's'} ready`}</Text>
-          {isLocked ? (
-            <Text dimColor>main agent is running</Text>
-          ) : (
-            <Button key="decisions-submit" label="Submit" variant="primary" onPress={() => void submit()} />
-          )}
+          <Button key="decisions-submit" label="Submit" variant="primary" onPress={() => void submit()} />
         </Box>
       </Box>
     )

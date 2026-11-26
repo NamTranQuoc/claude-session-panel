@@ -266,8 +266,14 @@ test('the decisions tool keeps a numbered list the pane draws', async ($, on) =>
   await ui.unmount()
 })
 
-test('answers and Submit lock while the main agent runs', async ($, on) => {
+test('answers and Submit stay open while the main agent runs', async ($, on) => {
   mock.clock(on)
+  const sent: string[] = []
+  on('prompt.submit', ($, e) => {
+    sent.push(e.text)
+
+    return { text: e.text }
+  })
   on('turn.start', ($, e) => ({ ...e }) as never)
   const ui = await $.ui.mount(PANE)
   await ui.press({ key: 'tab-decisions' })
@@ -275,8 +281,11 @@ test('answers and Submit lock while the main agent runs', async ($, on) => {
   await ui.press({ key: 'decision-1' })
 
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
-  expect(await ui.find({ type: 'Input', key: 'decision-input-1-0' })).toBeUndefined()
-  expect(await ui.find({ type: 'Button', key: 'decisions-submit' })).toBeUndefined()
+  await ui.input({ key: 'decision-input-1-0', text: 'mid-turn answer', kind: 'change' })
+  await ui.press({ key: 'decisions-submit' })
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('Answer to D1: mid-turn answer')
+  expect(await ui.find({ type: 'Text', text: /D1/ })).toBeUndefined()
   await ui.unmount()
 })
 

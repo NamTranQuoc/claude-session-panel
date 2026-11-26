@@ -1,6 +1,6 @@
 # claude-session-panel
 
-A Claude Code mod that docks a panel to the right of the transcript, with four tabs:
+A Claude Code mod that docks a panel to the right of the transcript, with five tabs:
 
 | Tab | Holds |
 | --- | --- |
@@ -8,6 +8,7 @@ A Claude Code mod that docks a panel to the right of the transcript, with four t
 | **Explain** | Side chats about the session: ask as many follow-up questions as you like; answers are brief and nothing is ever run or changed |
 | **Decisions** | The numbered questions (D1, D2, …) the main agent needs you to settle; answer them and submit the answers back |
 | **Know** | Notes a side check finds worth knowing during long tasks (a decision you may have missed, a cost, a constraint); off until you turn it on |
+| **Changes** | Each repo's uncommitted changes as a folder tree; press a file to read its diff |
 
 It also gives the main agent its working rules: questions go to Decisions, and work goes to subagents only when you decide to delegate it.
 
@@ -35,7 +36,7 @@ Requirements:
 ## Use
 
 - The pane opens by itself when an interactive session starts, on a wide enough terminal (see Requirements). `/panel` closes it when it is drawn, on show or behind another pane's tab; otherwise `/panel` opens it, which places it at any width.
-- The tab bar on top switches tabs. `Explain 2`, `Decisions 3` and `Know 1` count open chats, open decisions and unanswered notes.
+- The tab bar on top switches tabs. `Explain 2`, `Decisions 3`, `Know 1` and `Changes 5` count open chats, open decisions, unanswered notes and changed files.
 
 ### Overview
 
@@ -62,7 +63,7 @@ Requirements:
 - The main agent adds, changes and removes items with its `decisions` tool. Each has a title, a detail and zero or more options. Subagents cannot change the list.
 - Press an item to show its detail, its options (`1.`, `2.`, …) and an answer field, several lines tall so a long answer stays readable. Type an option number, free text, or both: `●` marks an answered item. Enter saves the answer, and the field keeps showing it.
 - **Submit** sends every answer, typed or saved, to the main agent as one prompt: each decision quoted whole (title, detail, options) as the assistant wrote it, then `Answer to D3: option 2. your text` (an option goes by its number, never its text). The prompt reads on its own, so it still makes sense after the conversation is compacted. Sent items leave the list; if the prompt is refused, they stay with their answers.
-- While the main agent is working, answering and Submit are locked; the list and details stay readable.
+- While the main agent is working, you can still answer and press Submit: the prompt waits in the queue and runs when the turn ends.
 - `D3` in your own prompt attaches that decision for the main agent, marked as text the assistant wrote. `D3.js` or `AD3` is not a mention.
 
 ### Know
@@ -101,6 +102,15 @@ The panel adds a fixed section to the system prompt of every session with a term
 - **pane** is what the panel's own requests used (Explain questions, Know checks and explanations): `~$` estimated from list prices (Fable 5.1, Opus 5.5, Sonnet 5.5; another model shows `–`), a cache write at 2x input for a 1-hour cache or 1.25x for 5 minutes (the lifetime Claude Code reports at a model switch; 1 hour until it does), and `i/o` tokens. Decisions makes no request of its own: its tool calls and Submit are part of the session. The two lines keep fixed columns so they compare at a glance, and both start over after `/clear`.
 - **PR / CI** come from `gh pr view`. Click the PR text to open the pull request, or the CI text to open its checks page, in your default browser (`open`, falling back to `xdg-open`; only `https://` links). CI is shown only for an open PR; a branch with no PR shows `no PR` and no CI.
 - **Subagent tasks** come from the subagent's `TodoWrite` calls: `x/y tasks`, ✓ done, ▶ doing, ○ waiting. A subagent that never calls `TodoWrite` shows only its tool count and last tool call, with tokens, passwords and API keys in it masked.
+
+### Changes
+
+- Every repo the GIT frame lists, with its changed files: staged, unstaged and untracked, each against the last commit (`HEAD`). A row reads `▾ repo  3 files  branch`, then its folders and files. A folder that holds only one folder is shown joined with it (`modules/connectors/infrastructure/`).
+- A file's color says its status: yellow modified, green added or untracked, red deleted (struck through) or in conflict, blue renamed or copied.
+- Press a repo or folder row to collapse or expand it. **Expand all** and **Collapse all** act on every repo; **↻** reads the changes again.
+- Press a file to show its diff in a box above the tree, `●` marking that file. Press the same file again, or **x** on the box, to close it; press another file to show that one instead. While a diff is open the pane widens to the widest the dock allows (45% of the terminal, unless you dragged its width yourself), and narrows back to its usual width when the diff closes or you switch tabs.
+- A diff longer than 3,000 lines is cut at a hunk; a binary file says so. Up to 400 files per repo are listed, the rest counted.
+- The list is read when you open the tab, every 10 seconds while it shows, and within 2 seconds after Claude edits a file or runs a shell command. On another tab the count in the tab bar follows Claude's edits, at most every 10 seconds, while the pane is on show.
 
 ## Refresh
 

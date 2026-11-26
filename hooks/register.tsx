@@ -2,12 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { SessionPanelChat, SessionPanelDecision, SessionPanelNote, SessionPanelSpending, SessionPanelTab } from '../types'
+import { changedCount, dropDiff, registerChanges } from './changes'
 import { DESCRIPTION, INPUT_SCHEMA, registerDecisions, TOOL } from './decisions'
 import { registerExplain } from './explain'
 import { knowLive, registerKnow } from './know'
 import { checkOutcome, isCheckStep, KEPT_LINES, knowPrompt, MAX_OPEN_NOTES } from './know-prompt'
 import { registerOverview } from './overview'
-import { live, NO_SPENDING, PANE, strings, withSpend } from './shared'
+import { live, NO_SPENDING, PANE, PANE_OPEN, strings, withSpend } from './shared'
 import type { CacheTtl } from './shared'
 import { effortOf, endSubagent, registerSubagents } from './subagents'
 import { RULES, SECTION_ID, takesRules } from './system'
@@ -21,8 +22,6 @@ const isKnowOn = atom({ plugin: 'session-panel', key: 'isKnowOn' } as const, fal
 const spend = atom({ plugin: 'session-panel', key: 'spend' } as const, NO_SPENDING as SessionPanelSpending)
 const cacheTtl = atom({ plugin: 'session-panel', key: 'cacheTtl' } as const, '' as CacheTtl | '')
 
-const PANE_OPEN = { id: PANE, title: 'Session', columns: 56 }
-
 export const register: Register = on => {
   // Outermost Pane hook: the tab bar over the body the active tab's hook draws below.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -32,7 +31,12 @@ export const register: Register = on => {
     const openCount = (await read($, decisions)).length
     const noteCount = (await read($, notes)).length
     const body = await next(e)
-    const show = (id: SessionPanelTab) => update($, tab, () => id)
+    const changeCount = changedCount()
+    const show = async (id: SessionPanelTab) => {
+      // Leaving Changes closes its diff and narrows the pane back.
+      if (id !== 'changes' && dropDiff()) void $.ui.open(PANE_OPEN)
+      await update($, tab, () => id)
+    }
 
     const item = (id: SessionPanelTab, label: string) => (
       <Box marginRight={2}>
@@ -51,6 +55,7 @@ export const register: Register = on => {
           {item('explain', chatCount ? `Explain ${chatCount}` : 'Explain')}
           {item('decisions', openCount ? `Decisions ${openCount}` : 'Decisions')}
           {item('know', noteCount ? `Know ${noteCount}` : 'Know')}
+          {item('changes', changeCount ? `Changes ${changeCount}` : 'Changes')}
         </Box>
         {body}
       </Box>
@@ -190,6 +195,7 @@ export const register: Register = on => {
   })
 
   registerOverview(on)
+  registerChanges(on)
   registerExplain(on)
   registerDecisions(on)
   registerKnow(on)

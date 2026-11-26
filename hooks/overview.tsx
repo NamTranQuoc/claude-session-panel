@@ -19,6 +19,8 @@ const GIT_CMD = /(^|[\s;&|(])(git|gh)\s/
 // change, or a gh call that writes; local commits and gh reads do not.
 const REMOTE_CMD = /(^|[\s;&|(])(git\s+(-C\s+\S+\s+)?(push|checkout|switch)\b|gh\s+(pr\s+(create|merge|close|reopen|ready|edit|checkout)|run\s+rerun|workflow\s+run)\b)/
 const GH_GAP_MS = 60000
+// Calls that may change files on disk: the Changes tab reads them again.
+const FILE_TOOLS = new Set<string>(['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const MAX_REPOS = 12
 const MAX_AGENTS = 8
 
@@ -115,6 +117,8 @@ export const registerOverview = (on: On) => {
             hasGh: true,
           },
       )
+      live.repos = repos
+      live.isChangesStale = true
     }
 
     const readGit = async (repo: Repo) => {
@@ -242,6 +246,7 @@ export const registerOverview = (on: On) => {
     // Read before the call: a `cd` in the command moves the session's directory.
     const cwd = command && GIT_CMD.test(command) ? await $.session.cwd() : ''
     const ran = await next(e)
+    if (FILE_TOOLS.has(e.tool)) live.isChangesStale = true
     // A `git` or `gh` call refreshes its own repo 3 s after the last one; gh only after a command that can
     // change what GitHub shows, at most once a minute per repo. Repos outside the session folder are skipped.
     if (cwd) {

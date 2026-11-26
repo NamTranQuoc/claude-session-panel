@@ -1,6 +1,6 @@
 # claude-session-panel — maintenance guide
 
-A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module draws a docked `Pane` with four tabs and gives the main agent its working rules. Read `README.md` for what users see; this file is for changing the code.
+A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module draws a docked `Pane` with five tabs and gives the main agent its working rules. Read `README.md` for what users see; this file is for changing the code.
 
 ## Files
 
@@ -8,6 +8,8 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/register.tsx` — entry: the tab bar (outermost Pane hook), `session.start` for interactive sessions (`/panel`, the `decisions` tool, opening the pane), `/panel`, `prompt.compose`, `turn.start`, `turn.step`, `turn.complete`; then calls each `registerX(on)`.
 - `hooks/overview.tsx` — Overview tab: MODEL, GIT, SUBAGENTS frames, their timers and data (`session.start` for interactive sessions, `tool.call`, `classic.PreModelSwitch`, `classic.PostModelSwitch`).
 - `hooks/overview-data.ts` — the Overview's data shapes and helpers (formatting, `parseCi`, `commandDir`, `repoOf`; no `$`).
+- `hooks/changes.tsx` — Changes tab: its timer (`session.start` for interactive sessions), git reads, the tree and the diff box; `changedCount` and `dropDiff` for the tab bar.
+- `hooks/changes-data.ts` — the Changes tab's parsers and tree (`parseStatus`, `parseNumstat`, `buildTree`, `drawablePatch`; no `$`).
 - `hooks/explain.tsx` — Explain tab: chats and `$.model.fork` calls.
 - `hooks/decisions.tsx` — Decisions tab, the `decisions` tool's `tool.call`, `D<n>` mentions on `prompt.submit`.
 - `hooks/know.tsx` — Know tab: the note list and its answers, `session.start` (loads the on/off pick), `knowLive` (the checks' runtime state).
@@ -17,7 +19,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/shared.ts` — constants, `live` (what hooks learn as the session runs), text helpers.
 - `types/index.d.ts` — the `$.state` contract (`PluginState['session-panel']`) and its value types.
 - `.claude-plugin/plugin.json` — manifest. `marketplace.json` — makes this repo installable.
-- `tests/` — `panel.test.tsx` (the Overview frames), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`).
+- `tests/` — `panel.test.tsx` (the Overview frames), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`), `changes.test.tsx` (status and numstat parsers, the tree, the patch cut, the tab's controls).
 - `tsconfig.json` — extends the types the engine lays in `.claude-plugin/types/` (gitignored, written on load).
 
 ## Rules the validator enforces
@@ -34,7 +36,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - **Pane.** The Pane's `ui.render` hooks nest in registration order. `register.tsx` registers first, so its hook is outermost: it draws the tab bar and `next(e)` below it. Each tab's hook returns its body when `tab` is its own, else `next(e)`.
 - **State.**
   - `$.state` (atoms) holds `tab`, `chats`, `chatId`, `nextChatId`, `decisions`, `decisionId`, `nextDecisionId`, `agentModel`, `agentEffort`, `notes`, `noteId`, `nextNoteId`, `isKnowOn`, `spend`, `cacheTtl`. A hot reload keeps them; a new session starts empty. `update` redraws the readers.
-  - Module variables hold the rest (`repos`, `agents`, `usage`, `live`, `knowLive`, the subagent effort map, the `typed` text of Decisions and Know); a reload restarts them and the next tick or event refills them.
+  - Module variables hold the rest (`repos`, `agents`, `usage`, `live`, `knowLive`, the Changes tab's repos, collapsed folders and open diff, the subagent effort map, the `typed` text of Decisions and Know); a reload restarts them and the next tick or event refills them.
   - A render hook never writes state (the host refuses it): writes happen in handlers and other events.
   - `$.store` keeps `agentModel` / `agentEffort` between sessions: the SUBAGENTS dropdowns write both the atom and the store; `session.start` in `subagents.ts` (every session, `-p` included) loads the store into the atoms, a value outside the lists ignored.
   - `$.store` also keeps the Know check's `knowOn`, `knowSeen` and `knowKnown` (50 lines each).
@@ -65,7 +67,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
   - The tool refuses a call from a subagent (`e.agentId` set) with `deny`, and a call whose input does not have the schema's shape (`decisionsInputError` names the field), changing nothing.
   - The tool `mcp__session-panel__decisions` (registered with `isDeferred: false`) takes `{ upsert?, remove? }`; `applyDecisions` removes, then upserts. An upsert without `id`, or with an unknown one, takes the next number: `nextDecisionId`, or past the highest listed id if that is higher. The change is applied inside `update`, so a number is never reused and concurrent calls neither collide nor drop items. Replacing an item clears its answer and its typed text, and adds one to `saves`. The result lists the open items.
   - A selected item that disappears is deselected.
-  - `live.isMainRunning` (`turn.start` / `turn.complete` on the main loop) hides the answer `Input` and **Submit**.
+  - The answer `Input` and **Submit** stay open while the main agent runs: the host queues a plugin's prompt sent mid-turn and runs it once idle.
   - Answer fields: the host keeps a field's text by `key` and prefers it to `value`, drops it when a draw brings another `value`, and empties it once an Enter is handled, which can land after the redraw that brings the saved answer. So:
     - `onInput` keeps typed text in the module map `typed`, never the atom (a new `value` would reset the field mid-typing); it redraws only when an item turns answered or unanswered.
     - Enter saves the answer and adds one to `saves`; the `Input` key is `decision-input-<id>-<saves>`, so each save draws a fresh field that shows the saved text.
@@ -78,7 +80,15 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
   - A note stays until it is answered or sent; prompts never drop it.
   - Answers: Understood / Knew this already add the line to `knowKnown`; Not relevant / Dismiss only remove it. Couldn't understand and Explain fork `explainNotePrompt`; the fork's answer goes through `cleanExplanation` (escape sequences out, 4000 characters), as a check's explanation does.
   - The reply field works as a decision's answer field: `rows={3}`, typed text in the module map `typed` (a redraw only when a note turns replied or not, for its `●` and the count), Enter saves `draft` and adds one to `saves`, key `note-input-<id>-<saves>`.
-  - Submit (`know-submit`, below the list with `<n> replies ready`), as in Decisions: every typed reply saved first, then one `$.prompt.submit` with `noteDraft` of every note with a reply (each quoted as `K<n> · tag · line`, `@` and `ultra…` made inert, then `Reply to K<n>: …`). Sent, those notes are closed as known and deselected; a dropped prompt keeps them with their replies (the host shows the reason), a rejection is a toast, and no reply at all is a toast. The reply `Input` sits below the bordered box. Unlike Decisions, the reply `Input` and Submit stay open while the main agent runs: the host queues a plugin's prompt sent mid-turn and runs it once idle.
+  - Submit (`know-submit`, below the list with `<n> replies ready`), as in Decisions: every typed reply saved first, then one `$.prompt.submit` with `noteDraft` of every note with a reply (each quoted as `K<n> · tag · line`, `@` and `ultra…` made inert, then `Reply to K<n>: …`). Sent, those notes are closed as known and deselected; a dropped prompt keeps them with their replies (the host shows the reason), a rejection is a toast, and no reply at all is a toast. The reply `Input` sits below the bordered box. The reply `Input` and Submit stay open while the main agent runs, as in Decisions.
+- **Changes.**
+  - Repos: `live.repos`, which the Overview's `scan` sets (and marks `live.isChangesStale`). The Overview's `tool.call` marks it stale after `Bash`, `Edit`, `Write`, `MultiEdit` or `NotebookEdit`.
+  - A 2 s timer (`session.start`, interactive only) reads every repo when the tab is shown (the pane placed and shown, `tab` is `changes`) and it was just opened, is stale, or was read 10 s ago; off the tab, only a stale list while the pane is shown, at most every 10 s (the tab bar's count). Each repo: `git status --porcelain=v1 -z -uall`, then `git diff HEAD --numstat -z -M` for counts (skipped with no HEAD). Each one that fails shows its error alone.
+  - The git helpers take `run` (a closure over `$.process.run`), never `$`. Every `git diff` runs with `--no-color --no-ext-diff --no-textconv`, so a repository's diff drivers run nothing.
+  - A file row draws its name alone, colored by status (`STATUS_COLOR`), through `unlinked`: a zero-width space in front, so a terminal that links bare file names (Orca links a word of `[A-Za-z0-9._+-]` naming a file under its folder, and a plain click on it opens its own menu) leaves the row's click to the pane.
+  - Collapsed rows are a module `Set` of repo dirs and `<dir>\0<folder key>`; empty means all expanded. Collapse all adds every key of the trees drawn.
+  - The open file and its `diff` are module variables. A file press: the same file closes it; another replaces it (a reply that lands after a newer press is dropped). The first open re-opens the pane with `WIDE_PANE_OPEN` (columns 200, which the dock caps at 45%), closing re-opens with `PANE_OPEN`; the tab bar's `show` calls `dropDiff` on leaving the tab and narrows the pane when it dropped one. Each timer read re-reads the open file's patch, and closes the diff when the file left the list.
+  - The patch: `git diff HEAD -M -- [from] path`; an untracked file, or a repo with no HEAD, `git diff --no-index -- /dev/null path` (exit 1 is a diff). `drawablePatch` drops git's headers before the first `@@` and cuts at the last hunk start within 3,000 lines (one longer hunk is drawn whole, as a cut hunk does not parse). It is drawn by `Code format="diff"` with `path` for the highlighter.
 - **System prompt.** `prompt.compose` appends the section `session-panel:rules` (`RULES`, fixed text) with scope `session`, except for `teammate`, `bare`, `print` and `sdk-preset` prompts. Its text never changes mid-session, so it never moves the prompt cache.
 
 ## Add a feature
@@ -110,6 +120,7 @@ Tests run with no process or network. `$.ui.mount` needs `mock.clock(on)` becaus
 - The `tool.call`, `prompt.submit`, `agent.spawn`, `classic.PreModelSwitch` and `classic.PostModelSwitch` hooks have no `.catch`: one that throws is skipped and the call goes on as it was; the `decisions` tool then has no answer and its call fails.
 - The engine reports the prompt-cache TTL only with a model switch (`cache_ttl` on `classic.PreModelSwitch` / `classic.PostModelSwitch`). Until one, the panel assumes 1 hour; a TTL change mid-session (to 5 minutes in usage overage, or back to 1 hour) shows only at the next switch.
 - Where an organization manages Claude Code, `prompt.compose` and the classic hooks (`classic.PreModelSwitch`, `classic.PostModelSwitch`) may not reach an installed plugin: the rules section and the no-prompt model switch are then absent, and the cache TTL stays at 1 hour.
+- No surface lets a pane draw over the transcript: the Changes diff opens inside the pane, widened to the dock's 45% ceiling. A width the person dragged wins, and an inline pane (narrow terminal, no fullscreen) keeps its size.
 - Text typed but not saved lives in a module map: after a hot reload the field may still show it, but Submit sends only what was saved.
 - While an `Input` has focus the host draws `⏎ <submitLabel>` beside it, and `· \⏎ new line` when `rows` ≥ 2 and the pane is wide enough; no prop hides it.
 - The `gh` calls assume `gh` is signed in; a refresh costs one `gh pr view` per repo it reads.
