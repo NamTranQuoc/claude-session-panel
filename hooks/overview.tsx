@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ConfigRow, On, RenderChildren, SessionUsage } from 'claude-code'
 
 import type { SessionPanelSpending, SessionPanelTab } from '../types'
-import { ago, bar, clock, commandDir, level, parseCi, repoOf, TERMINAL, toolSummary, until } from './overview-data'
+import { ago, bar, clock, commandDir, level, parseCi, repoDirs, repoOf, repoTree, scanArgs, TERMINAL, toolSummary, until } from './overview-data'
 import type { AgentView, Picker, Repo, Todo } from './overview-data'
 import { EFFORTS, fit, INHERIT, live, MODELS, NO_SPENDING, PANE, paneSpend, spendingSince, tokens } from './shared'
 import type { CacheTtl } from './shared'
@@ -21,12 +21,13 @@ const REMOTE_CMD = /(^|[\s;&|(])(git\s+(-C\s+\S+\s+)?(push|checkout|switch)\b|gh
 const GH_GAP_MS = 60000
 // Calls that may change files on disk: the Changes tab reads them again.
 const FILE_TOOLS = new Set<string>(['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
-const MAX_REPOS = 12
 const MAX_AGENTS = 8
 
 // The Overview tab: MODEL, GIT and SUBAGENTS frames, and the data behind them.
 export const registerOverview = (on: On) => {
   let repos: Repo[] = []
+  // The session folder: the tree's top.
+  let root = ''
   const agents = new Map<string, AgentView>()
   const timers: { cancel: () => void }[] = []
   let usage: SessionUsage | undefined
@@ -66,7 +67,7 @@ export const registerOverview = (on: On) => {
     }
 
     // The project root: unlike the session's directory, it does not follow the Bash tool's `cd`.
-    const root = await $.session.root()
+    root = await $.session.root()
     const home = await $.env.get('HOME')
     isScanSkipped = root === '/' || root === home
 
@@ -91,21 +92,14 @@ export const registerOverview = (on: On) => {
       while (agents.size > 20) agents.delete(agents.keys().next().value as string)
     }
 
-    // The session folder and its direct children.
     const scan = async () => {
       if (isScanSkipped) {
         repos = []
         return
       }
-      const found = await $.process.run(['find', root, '-maxdepth', '2', '-name', '.git'], { timeoutMs: 15000 })
-      const dirs = found.stdout
-        .split('\n')
-        .filter(Boolean)
-        .map(p => p.replace(/\/\.git$/, ''))
-        .sort()
-        .slice(0, MAX_REPOS)
+      const found = await $.process.run(scanArgs(root), { timeoutMs: 15000 })
       const old = new Map(repos.map(r => [r.dir, r]))
-      repos = dirs.map(
+      repos = repoDirs(found.stdout).map(
         dir =>
           old.get(dir) ?? {
             dir,
@@ -192,19 +186,21 @@ export const registerOverview = (on: On) => {
       }
     }
 
-    // Session start and the ↻ button: rescan the folder, then every repo's git and gh.
+    // Session start and the ↻ button: rescan the folder, then every repo's git and gh, side by side. Each
+    // answer is drawn as it lands, so a slow gh holds back no other row.
     refreshAll = safe(async () => {
       if (isRefreshing) return
       isRefreshing = true
       $.ui.invalidate('ui.render')
       try {
         await scan()
-        // One repo that fails does not stop the rest.
-        const each = async (fn: (repo: Repo) => Promise<void>) => {
-          for (const repo of repos) await fn(repo).catch(err => $.ui.log(`session-panel: ${repo.dir}: ${String(err)}`, { to: 'debug' }))
+        $.ui.invalidate('ui.render')
+        // One read that fails does not stop the rest.
+        const drawn = async (repo: Repo, reading: Promise<void>) => {
+          await reading.catch(err => $.ui.log(`session-panel: ${repo.dir}: ${String(err)}`, { to: 'debug' }))
+          $.ui.invalidate('ui.render')
         }
-        await each(readGit)
-        await each(readGh)
+        await Promise.all(repos.flatMap(repo => [drawn(repo, readGit(repo)), drawn(repo, readGh(repo))]))
         gitAt = await $.clock.now()
       } finally {
         isRefreshing = false
@@ -219,7 +215,10 @@ export const registerOverview = (on: On) => {
         if (!repo) continue
         await readGit(repo)
         // A repo gh could not read waits for ↻.
-        if (wantsGh && repo.hasGh && now - (repo.ghAt ?? 0) >= GH_GAP_MS) await readGh(repo)
+        if (wantsGh && repo.hasGh && now - (repo.ghAt ?? 0) >= GH_GAP_MS) {
+          $.ui.invalidate('ui.render')
+          await readGh(repo)
+        }
       }
       gitAt = now
     })
@@ -342,29 +341,40 @@ export const registerOverview = (on: On) => {
 
     const gitRows = repos.length === 0
       ? [<Text dimColor>{isScanSkipped ? 'home folder or / : not scanned' : 'no git repository under the session folder'}</Text>]
-      : repos.map(r => {
+      : repoTree(repos, root).map(({ lead, rest, name, repo: r }) => {
+          const title = (
+            <Text>
+              <Text dimColor>{lead}</Text>
+              <Text bold={!!r} dimColor={!r}>{fit(name, width - lead.length)}</Text>
+            </Text>
+          )
+          if (!r) return title
           const ciColor = r.ci?.state === 'pass' ? 'success' : r.ci?.state === 'fail' ? 'error' : 'warning'
           const ciIcon = r.ci?.state === 'pass' ? '✓' : r.ci?.state === 'fail' ? '✗' : '●'
+          const ci = r.ci ? `  CI ${ciIcon} ${r.ci.done}/${r.ci.total}` : '  CI –'
+          const pr = r.pr ? `PR #${r.pr.number} ${r.pr.isDraft ? 'draft' : r.pr.state.toLowerCase()}${r.pr.review ? ` · ${r.pr.review.toLowerCase().replace('_', ' ')}` : ''}` : ''
 
           return (
             <Box flexDirection="column" marginBottom={0}>
-              <Text bold>{fit(r.name, width)}</Text>
+              {title}
               <Text>
-                <Text color="permission">{fit(r.branch, width - 18)}</Text>
+                <Text dimColor>{rest}</Text>
+                <Text color="permission">{fit(r.branch, width - rest.length - 18)}</Text>
                 <Text dimColor>{r.ahead ? ` ↑${r.ahead}` : ''}{r.behind ? ` ↓${r.behind}` : ''}{r.dirty ? ` ±${r.dirty}` : ' clean'}</Text>
               </Text>
               <Box>
+                <Text dimColor>{rest}</Text>
                 {r.pr ? (
-                  <Button plain key={`pr-${r.dir}`} label={`PR #${r.pr.number} ${r.pr.isDraft ? 'draft' : r.pr.state.toLowerCase()}${r.pr.review ? ` · ${r.pr.review.toLowerCase().replace('_', ' ')}` : ''}`} onPress={() => openUrl(r.pr?.url)} />
+                  <Button plain key={`pr-${r.dir}`} label={fit(pr, width - rest.length - ci.length)} onPress={() => openUrl(r.pr?.url)} />
                 ) : (
                   <Text dimColor>{r.hasGh ? 'no PR' : 'no gh / not on GitHub'}</Text>
                 )}
                 {r.ci ? (
                   <Button plain key={`ci-${r.dir}`} onPress={() => openUrl(r.ci?.url)}>
-                    <Text color={ciColor}>{`  CI ${ciIcon} ${r.ci.done}/${r.ci.total}`}</Text>
+                    <Text color={ciColor}>{ci}</Text>
                   </Button>
                 ) : (
-                  <Text dimColor>  CI –</Text>
+                  <Text dimColor>{ci}</Text>
                 )}
               </Box>
             </Box>

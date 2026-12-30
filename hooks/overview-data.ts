@@ -105,3 +105,62 @@ export const repoOf = (repos: readonly Repo[], dir: string) =>
   repos
     .filter(r => dir === r.dir || dir.startsWith(`${r.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0]
+
+// The scan's depth: the session folder, its children and their children.
+const SCAN_DEPTH = 3
+const MAX_REPOS = 12
+
+// `.git` is a folder, or a file in a worktree or submodule; nothing inside it or a `node_modules` is read.
+export const scanArgs = (root: string) => ['find', root, '-maxdepth', String(SCAN_DEPTH), '-name', 'node_modules', '-prune', '-o', '-name', '.git', '-print', '-prune']
+
+// The scan's repo folders in path order. Past the cap the deepest go first, so a nested repo never pushes
+// out one nearer the session folder.
+export const repoDirs = (out: string) => {
+  const depth = (dir: string) => dir.split('/').length
+
+  return out
+    .split('\n')
+    .filter(Boolean)
+    .map(p => p.replace(/\/\.git$/, ''))
+    .sort()
+    .sort((a, b) => depth(a) - depth(b))
+    .slice(0, MAX_REPOS)
+    .sort()
+}
+
+// `lead` goes before the row's name, `rest` before each line under it; a row without `repo` is a plain folder.
+export type RepoRow = { lead: string; rest: string; name: string; repo?: Repo }
+type RepoNode = { name: string; repo?: Repo; children: Map<string, RepoNode> }
+
+// The repos as a folder tree under `root`, one row per repo or folder, top down. A folder that holds one
+// entry and is no repo joins it (`group/app`), as in the Changes tab.
+export const repoTree = (repos: readonly Repo[], root: string): RepoRow[] => {
+  const top: RepoNode = { name: root.split('/').pop() || root, children: new Map() }
+  for (const repo of repos) {
+    let node = top
+    for (const segment of repo.dir.slice(root.length).split('/').filter(Boolean)) {
+      const child: RepoNode = node.children.get(segment) ?? { name: segment, children: new Map() }
+      node.children.set(segment, child)
+      node = child
+    }
+    node.repo = repo
+  }
+
+  const rows: RepoRow[] = []
+  const add = (node: RepoNode, lead: string, rest: string) => {
+    let one = node
+    while (one !== top && !one.repo && one.children.size === 1) {
+      const only = [...one.children.values()][0] as RepoNode
+      one = { ...only, name: `${one.name}/${only.name}` }
+    }
+    const children = [...one.children.values()]
+    rows.push({ lead, rest: children.length ? `${rest}│ ` : rest, name: one.repo ? one.name : `${one.name}/`, repo: one.repo })
+    children.forEach((child, i) => {
+      const isLast = i === children.length - 1
+      add(child, `${rest}${isLast ? '└─ ' : '├─ '}`, `${rest}${isLast ? '   ' : '│  '}`)
+    })
+  }
+  if (repos.length > 0) add(top, '', '')
+
+  return rows
+}
