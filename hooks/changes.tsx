@@ -3,7 +3,9 @@ import type { On, RenderChildren } from 'claude-code'
 
 import type { SessionPanelTab } from '../types'
 import { baseName, buildTree, drawablePatch, folderKeys, MAX_FILES, parseNumstat, parseStatus, plural, STATUS_COLOR, withCounts } from './changes-data'
-import type { ChangedFile, FolderNode, RepoChanges } from './changes-data'
+import type { ChangedFile, FileStatus, FolderNode, RepoChanges } from './changes-data'
+import { ACTIONS_WIDTH, reveal, toChat } from './file-actions'
+import type { ActionIo } from './file-actions'
 import type { Repo } from './overview-data'
 import { fit, live, PANE, PANE_OPEN, WIDE_PANE_OPEN } from './shared'
 
@@ -33,6 +35,9 @@ const firstLine = (text: string) => text.split('\n').find(Boolean) ?? ''
 
 // The tab bar's count.
 export const changedCount = () => repos.reduce((n, r) => n + r.files.length + r.more, 0)
+
+// Each changed file's status by absolute path, for the Files tab's colors.
+export const changedFiles = () => new Map<string, FileStatus>(repos.flatMap(r => r.files.map(f => [`${r.dir}/${f.path}`, f.status] as const)))
 
 // Leaving the tab drops the open diff; true when one was open, so the caller narrows the pane back.
 export const dropDiff = () => {
@@ -133,9 +138,30 @@ export const registerChanges = (on: On) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if ((await read($, tab)) !== 'changes') return next(e)
-    const width = Math.max(30, (e.viewport?.columns ?? 56) - 2)
+    const width = Math.max(30, e.props.bodyColumns ?? (e.viewport?.columns ?? 56) - 2)
     const { Box, Button, Code, Text } = $.ui.resolve(e)
     const run: Run = argv => $.process.run(argv, { timeoutMs: 15000 })
+
+    const actions: ActionIo = {
+      box: () => $.prompt.read(),
+      insert: text => $.prompt.fill({ text, mode: 'insert' }),
+      run: argv => $.process.run(argv, { timeoutMs: 15000 }),
+      toast: text => $.ui.toast(text),
+    }
+    // A row with its two actions beside it while the pointer is on it. A deleted file has nothing to show in Finder.
+    const withActions = (id: string, path: string, row: RenderChildren, isGone = false) => (
+      <Box key={`row-${id}`}>
+        {row}
+        <Box display="none" hover={{ display: 'flex' }} marginLeft={2}>
+          <Button plain key={`chat-${id}`} label="Path" onPress={() => void toChat(actions, path)} />
+          {isGone ? null : (
+            <Box marginLeft={1}>
+              <Button plain key={`finder-${id}`} label="Finder" onPress={() => void reveal(actions, path)} />
+            </Box>
+          )}
+        </Box>
+      </Box>
+    )
 
     const refresh = async () => {
       await readAll(run, await $.clock.now())
@@ -188,14 +214,19 @@ export const registerChanges = (on: On) => {
           <Text color="error">{f.removed ? ` -${f.removed}` : ''}</Text>
         </Text>
       ) : null
+    const openPath = open ? `${open.dir}/${open.file.path}` : ''
     const diffBox = open && diff ? (
       <Box flexDirection="column" borderStyle="round" borderColor="permission" paddingX={1}>
         <Box justifyContent="space-between">
           <Text>
-            <Text bold color={STATUS_COLOR[open.file.status]}>{fit(open.file.path, width - 22)}</Text>
+            <Text bold color={STATUS_COLOR[open.file.status]}>{fit(open.file.path, Math.max(8, width - 42))}</Text>
             {counts(open.file)}
           </Text>
-          <Button key="diff-close" label="x" onPress={closeDiff} />
+          <Box>
+            <Button key="diff-chat" label="Path" onPress={() => void toChat(actions, openPath)} />
+            {open.file.status === 'D' ? null : <Button key="diff-finder" label="Finder" onPress={() => void reveal(actions, openPath)} />}
+            <Button key="diff-close" label="x" onPress={closeDiff} />
+          </Box>
         </Box>
         {open.file.from ? <Text dimColor>{fit(`from ${open.file.from}`, width - 4)}</Text> : null}
         {diff.isLoading ? (
@@ -217,16 +248,19 @@ export const registerChanges = (on: On) => {
       const isOpen = open?.dir === dir && open.file.path === file.path
       const indent = '  '.repeat(depth)
 
-      return (
+      return withActions(
+        `file-${n}`,
+        `${dir}/${file.path}`,
         <Button plain key={`chg-file-${n}`} onPress={() => void toggleFile(dir, file)}>
           <Text>
             <Text>{indent}</Text>
             <Text color={isOpen ? 'claude' : undefined}>{isOpen ? '● ' : '  '}</Text>
             <Text bold={isOpen} color={STATUS_COLOR[file.status]} strikethrough={file.status === 'D'}>
-              {fit(baseName(file.path), Math.max(8, width - indent.length - 2))}
+              {fit(baseName(file.path), Math.max(8, width - indent.length - 2 - ACTIONS_WIDTH))}
             </Text>
           </Text>
-        </Button>
+        </Button>,
+        file.status === 'D',
       )
     }
     let n = 0
@@ -238,13 +272,13 @@ export const registerChanges = (on: On) => {
         const count = `  ${plural(folder.count, 'file')}`
         n += 1
         rows.push(
-          <Button plain key={`chg-dir-${n}`} onPress={() => toggleFolder(key)}>
+          withActions(`dir-${n}`, `${dir}/${folder.key}`, <Button plain key={`chg-dir-${n}`} onPress={() => toggleFolder(key)}>
             <Text>
               <Text dimColor>{indent}{chevron(isOpen)}</Text>
-              <Text>{fit(`${folder.name}/`, Math.max(8, width - indent.length - count.length - 2))}</Text>
+              <Text>{fit(`${folder.name}/`, Math.max(8, width - indent.length - count.length - 2 - ACTIONS_WIDTH))}</Text>
               <Text dimColor>{count}</Text>
             </Text>
-          </Button>,
+          </Button>),
         )
         if (isOpen) folderRows(dir, folder, depth + 1)
       }

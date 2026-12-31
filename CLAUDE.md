@@ -1,6 +1,6 @@
 # claude-session-panel — maintenance guide
 
-A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module draws a docked `Pane` with five tabs and gives the main agent its working rules. Read `README.md` for what users see; this file is for changing the code.
+A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module draws a docked `Pane` with six tabs and gives the main agent its working rules. Read `README.md` for what users see; this file is for changing the code.
 
 ## Files
 
@@ -10,6 +10,9 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/overview-data.ts` — the Overview's data shapes and helpers (formatting, `parseCi`, `commandDir`, `repoOf`, the scan's `scanArgs` / `repoDirs`, `repoTree`; no `$`).
 - `hooks/changes.tsx` — Changes tab: its timer (`session.start` for interactive sessions), git reads, the tree and the diff box; `changedCount` and `dropDiff` for the tab bar.
 - `hooks/changes-data.ts` — the Changes tab's parsers and tree (`parseStatus`, `parseNumstat`, `buildTree`, `drawablePatch`; no `$`).
+- `hooks/files.tsx` — Files tab: its timer (`session.start` for interactive sessions), the folder and file reads, the find field, the tree and the text; `isFileShown` for the tab bar.
+- `hooks/files-data.ts` — the Files tab's listings, query and ranking, and the lines drawn (`toListing`, `parseQuery`, `matchFiles`, `toLines`, `windowOf`; no `$`).
+- `hooks/file-actions.ts` — what a file row does besides opening, for Changes and Files: `toChat`, `reveal`, `pathText` (no `$`; the hooks pass closures as `ActionIo`).
 - `hooks/explain.tsx` — Explain tab: chats and `$.model.fork` calls.
 - `hooks/decisions.tsx` — Decisions tab, the `decisions` tool's `tool.call`, `D<n>` mentions on `prompt.submit`.
 - `hooks/know.tsx` — Know tab: the note list and its answers, `session.start` (loads the on/off pick), `knowLive` (the checks' runtime state).
@@ -19,7 +22,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/shared.ts` — constants, `live` (what hooks learn as the session runs), text helpers.
 - `types/index.d.ts` — the `$.state` contract (`PluginState['session-panel']`) and its value types.
 - `.claude-plugin/plugin.json` — manifest. `marketplace.json` — makes this repo installable.
-- `tests/` — `panel.test.tsx` (the Overview frames, the repo scan and tree, the refresh's redraws), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`), `changes.test.tsx` (status and numstat parsers, the tree, the patch cut, the tab's controls).
+- `tests/` — `panel.test.tsx` (the Overview frames, the repo scan and tree, the refresh's redraws), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`), `changes.test.tsx` (status and numstat parsers, the tree, the patch cut, the tab's controls), `files.test.tsx` (listings, query, ranking, the lines drawn, opening and closing a file, the find field, Path and Finder in both tabs).
 - `tsconfig.json` — extends the types the engine lays in `.claude-plugin/types/` (gitignored, written on load).
 
 ## Rules the validator enforces
@@ -36,7 +39,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - **Pane.** The Pane's `ui.render` hooks nest in registration order. `register.tsx` registers first, so its hook is outermost: it draws the tab bar and `next(e)` below it. Each tab's hook returns its body when `tab` is its own, else `next(e)`.
 - **State.**
   - `$.state` (atoms) holds `tab`, `chats`, `chatId`, `nextChatId`, `decisions`, `decisionId`, `nextDecisionId`, `agentModel`, `agentEffort`, `notes`, `noteId`, `nextNoteId`, `isKnowOn`, `spend`, `cacheTtl`. A hot reload keeps them; a new session starts empty. `update` redraws the readers.
-  - Module variables hold the rest (`repos`, `agents`, `usage`, `live`, `knowLive`, the Changes tab's repos, collapsed folders and open diff, the subagent effort map, the `typed` text of Decisions and Know); a reload restarts them and the next tick or event refills them.
+  - Module variables hold the rest (`repos`, `agents`, `usage`, `live`, `knowLive`, the Changes tab's repos, collapsed folders and open diff, the Files tab's listings, open folders and open files, the subagent effort map, the `typed` text of Decisions and Know); a reload restarts them and the next tick or event refills them.
   - A render hook never writes state (the host refuses it): writes happen in handlers and other events.
   - `$.store` keeps `agentModel` / `agentEffort` between sessions: the SUBAGENTS dropdowns write both the atom and the store; `session.start` in `subagents.ts` (every session, `-p` included) loads the store into the atoms, a value outside the lists ignored.
   - `$.store` also keeps the Know check's `knowOn`, `knowSeen` and `knowKnown` (50 lines each).
@@ -90,6 +93,20 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
   - Collapsed rows are a module `Set` of repo dirs and `<dir>\0<folder key>`; empty means all expanded. Collapse all adds every key of the trees drawn.
   - The open file and its `diff` are module variables. A file press: the same file closes it; another replaces it (a reply that lands after a newer press is dropped). The first open re-opens the pane with `WIDE_PANE_OPEN` (columns 200, which the dock caps at 45%), closing re-opens with `PANE_OPEN`; the tab bar's `show` calls `dropDiff` on leaving the tab and narrows the pane when it dropped one. Each timer read re-reads the open file's patch, and closes the diff when the file left the list.
   - The patch: `git diff HEAD -M -- [from] path`; an untracked file, or a repo with no HEAD, `git diff --no-index -- /dev/null path` (exit 1 is a diff). `drawablePatch` drops git's headers before the first `@@` and cuts at the last hunk start within 3,000 lines (one longer hunk is drawn whole, as a cut hunk does not parse). It is drawn by `Code format="diff"` with `path` for the highlighter.
+- **Files.**
+  - Paths are relative to the session folder (`$.session.root()`), `''` the folder itself. `listings` keeps each folder as last read, `expanded` the open ones; only the session folder and open folders are listed (`readTree`), so a large tree costs what is on show. A link shows as what it leads to.
+  - A 2 s timer reads when the tab is shown and was just opened or last read 5 s ago (`POLL_MS`): the open folders, then the file on show, read again only when its `mtimeMs` or `size` moved. It redraws only on a change.
+  - One region scrolls: a pane allows one `overflowY="scroll"` Box with nothing beside it, so the text takes the tree's place rather than sitting next to it. The find field, the file tabs and the path row are above that Box and stay put.
+  - `openFile` puts the file in `files` with `mtimeMs` -1 (so the first read always lands), shows it, widens the pane, and opens the tree down to it. `showTree` scrolls back to the file's row by its `key`. The tab bar's `show` widens or narrows the pane by `isFileShown`; the files stay open across tabs.
+  - `windowOf` draws at most `MAX_LINES` lines and `MAX_CHARS` characters from the file's `from` on: the host draws 100,000 characters of `Code` in one tree, and nothing can scroll to a line inside a `Code`, so a `:line` jump moves the window's start.
+  - `drawable` replaces control characters with U+FFFD: `Code` and `Text` refuse them, and one refused element drops the whole tab. File names go through `printable` in labels and keys.
+  - The find field searches `names`: `git ls-files -co --exclude-standard` of the session folder and each scanned repo, else `find` (not in `$HOME` or `/`). Read when a search starts and the list is over 10 s old, one read at a time. The output is cut at the host's 4 MiB; `parsePaths` drops the last, cut path.
+  - The field's `value` is always `''`, so a redraw while typing keeps the text; each search done adds one to `finds`, part of its `key`, which draws an empty field.
+  - Colors come from the Changes tab's last read (`changedFiles`).
+- **File actions (Changes and Files).**
+  - A pane has no drag event, so the Path button stands in for dragging a path: `toChat` reads the box for the character before the cursor, then `$.prompt.fill` inserts the absolute path and a space.
+  - `reveal` runs `open -R` (selects the item, never opens it), else `xdg-open` on its folder.
+  - `withActions`, in each tab's render hook, wraps a row in a keyed `Box` whose two buttons show on `hover`; `ACTIONS_WIDTH` is the room each row's name leaves for them.
 - **System prompt.** `prompt.compose` appends the section `session-panel:rules` (`RULES`, fixed text) with scope `session`, except for `teammate`, `bare`, `print` and `sdk-preset` prompts. Its text never changes mid-session, so it never moves the prompt cache.
 
 ## Add a feature

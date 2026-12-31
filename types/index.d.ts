@@ -1,6 +1,6 @@
 // The session panel's state, kept by the host across hot reloads (`$.state`).
 
-export type SessionPanelTab = 'overview' | 'explain' | 'decisions' | 'know' | 'changes'
+export type SessionPanelTab = 'overview' | 'explain' | 'decisions' | 'know' | 'changes' | 'files'
 
 // What one answer cost, as the API counted it.
 export type SessionPanelUsage = { input: number; cacheRead: number; cacheWrite: number; output: number }

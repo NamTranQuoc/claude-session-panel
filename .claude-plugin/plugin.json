@@ -1,7 +1,7 @@
 {
   "name": "session-panel",
-  "version": "1.0.9",
-  "description": "Right-hand panel with four tabs: overview (model, usage, git, subagents), explain side chats, the decisions the main agent needs from you, and notes worth knowing from a side check.",
+  "version": "1.0.10",
+  "description": "Right-hand panel with six tabs: overview (model, usage, git, subagents), explain side chats, the decisions the main agent needs from you, notes worth knowing from a side check, uncommitted changes, and a file viewer.",
   "author": { "name": "Nam Tran" },
   "license": "MIT"
 }
