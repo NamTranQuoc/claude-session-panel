@@ -47,7 +47,7 @@ Requirements:
   - Forks always run on the main session's model and effort.
   - The picks are saved: a new session starts with the last ones.
 - The GIT frame has a **↻** button. Each repo's row updates as soon as its own answer is in.
-- Open Claude in a folder that holds several projects and the git repos show as a folder tree (up to 12, nearest first: the folder itself and two levels below it; `node_modules` is skipped). A session started in your home folder or `/` is not scanned.
+- Open Claude in a folder that holds several projects and the git repos show as a folder tree (up to 30, nearest first: the folder itself and two levels below it; `node_modules` is skipped). A session started in your home folder or `/` is not scanned.
 
 ### Explain
 

@@ -108,7 +108,7 @@ export const repoOf = (repos: readonly Repo[], dir: string) =>
 
 // The scan's depth: the session folder, its children and their children.
 const SCAN_DEPTH = 3
-const MAX_REPOS = 12
+const MAX_REPOS = 30
 
 // `.git` is a folder, or a file in a worktree or submodule; nothing inside it or a `node_modules` is read.
 export const scanArgs = (root: string) => ['find', root, '-maxdepth', String(SCAN_DEPTH), '-name', 'node_modules', '-prune', '-o', '-name', '.git', '-print', '-prune']

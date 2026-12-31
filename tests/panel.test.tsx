@@ -31,9 +31,9 @@ test('the scan goes three levels deep and skips node_modules', () => {
 })
 
 test('past the cap the deepest repos go first', () => {
-  const deep = Array.from({ length: 12 }, (_, i) => `/w/a/r${i}`)
+  const deep = Array.from({ length: 30 }, (_, i) => `/w/a/r${i}`)
   const dirs = repoDirs([...deep, '/w/z'].map(d => `${d}/.git`).join('\n'))
-  expect(dirs.length).toBe(12)
+  expect(dirs.length).toBe(30)
   expect(dirs).toContain('/w/z')
 })
 
