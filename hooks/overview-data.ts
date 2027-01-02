@@ -15,21 +15,7 @@ export type Repo = {
   // When gh last read this repo.
   ghAt?: number
 }
-export type Todo = { content: string; status: string; activeForm?: string }
-export type AgentView = {
-  id: string
-  label: string
-  type: string
-  status: string
-  startedAt: number
-  endedAt?: number
-  tools: number
-  lastTool: string
-  todos: Todo[]
-}
 export type Picker = 'model' | 'effort' | 'agentModel' | 'agentEffort'
-
-export const TERMINAL = new Set(['completed', 'failed', 'killed'])
 
 export const bar = (percent: number, width: number) => {
   const filled = Math.max(0, Math.min(width, Math.round((percent / 100) * width)))
@@ -39,12 +25,6 @@ export const bar = (percent: number, width: number) => {
 
 export const level = (percent: number) =>
   percent >= 85 ? 'error' : percent >= 65 ? 'warning' : 'success'
-
-export const clock = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000))
-
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-}
 
 export const until = (iso: string | undefined, now: number) => {
   if (!iso) return ''
@@ -59,15 +39,6 @@ export const ago = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000))
 
   return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`
-}
-
-// Secrets a command line may carry, masked before the pane shows it.
-const SECRET = /(\b(?:bearer|basic)\s+|\b[\w-]*(?:token|secret|password|passwd|api[_-]?key)[\w-]*["']?\s*[=:]\s*["']?)[^\s"'&]+/gi
-
-export const toolSummary = (e: Record<string, unknown>) => {
-  const pick = e.file_path ?? e.command ?? e.pattern ?? e.query ?? e.url ?? e.description ?? ''
-
-  return `${String(e.tool)} ${String(pick).replace(/\s+/g, ' ').replace(SECRET, '$1***')}`.trim()
 }
 
 export const parseCi = (items: unknown): Ci | undefined => {
@@ -133,7 +104,7 @@ export type RepoRow = { lead: string; rest: string; name: string; repo?: Repo }
 type RepoNode = { name: string; repo?: Repo; children: Map<string, RepoNode> }
 
 // The repos as a folder tree under `root`, one row per repo or folder, top down. A folder that holds one
-// entry and is no repo joins it (`group/app`), as in the Changes tab.
+// entry and is no repo joins it (`group/app`).
 export const repoTree = (repos: readonly Repo[], root: string): RepoRow[] => {
   const top: RepoNode = { name: root.split('/').pop() || root, children: new Map() }
   for (const repo of repos) {

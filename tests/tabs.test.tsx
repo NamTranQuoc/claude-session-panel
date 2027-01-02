@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { formatAnswer } from '../hooks/decisions'
 import { explainPrompt } from '../hooks/explain'
-import { commandDir, repoOf, toolSummary } from '../hooks/overview-data'
+import { commandDir, repoOf } from '../hooks/overview-data'
 
 const PANE = {
   plugin: 'session-panel',
@@ -517,12 +517,4 @@ test('the subagent picks carry over to a new session', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /^haiku/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^low/ })).toBeDefined()
   await ui.unmount()
-})
-
-test('the pane masks secrets in a subagent command', () => {
-  const shown = toolSummary({ tool: 'Bash', command: 'curl -H "Authorization: Bearer abc.def" "https://x?api_key=k1&q=1" GITHUB_TOKEN=ghp_1 ls' })
-  expect(shown).not.toContain('abc.def')
-  expect(shown).not.toContain('k1')
-  expect(shown).not.toContain('ghp_1')
-  expect(shown).toContain('q=1')
 })

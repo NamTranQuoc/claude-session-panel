@@ -1,13 +1,10 @@
 import type { ModelUsage } from 'claude-code'
 
 import type { SessionPanelDecision, SessionPanelSpend, SessionPanelSpending } from '../types'
-import type { Repo } from './overview-data'
 
 export const PLUGIN = 'session-panel'
 export const PANE = 'session-panel'
 export const PANE_OPEN = { id: PANE, title: 'Session', columns: 56 }
-// While a diff shows: as wide as the dock allows (45% of the terminal).
-export const WIDE_PANE_OPEN = { ...PANE_OPEN, columns: 200 }
 
 export const MODELS = ['fable', 'opus', 'sonnet', 'haiku']
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -28,10 +25,6 @@ export const live = {
   switchTo: '',
   // The main loop's latest turn, from its `turn.start`.
   turnId: '',
-  // The repos the Overview's scan found, which the Changes tab reads.
-  repos: [] as Repo[],
-  // A scan, or a tool call that may have changed files, since the Changes tab last read them.
-  isChangesStale: true,
 }
 
 export const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n))

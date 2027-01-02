@@ -2,14 +2,12 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { SessionPanelChat, SessionPanelDecision, SessionPanelNote, SessionPanelSpending, SessionPanelTab } from '../types'
-import { changedCount, dropDiff, registerChanges } from './changes'
 import { DESCRIPTION, INPUT_SCHEMA, registerDecisions, TOOL } from './decisions'
 import { registerExplain } from './explain'
-import { isFileShown, registerFiles } from './files'
 import { knowLive, registerKnow } from './know'
 import { checkOutcome, isCheckStep, KEPT_LINES, knowPrompt, MAX_OPEN_NOTES } from './know-prompt'
 import { registerOverview } from './overview'
-import { live, NO_SPENDING, PANE, PANE_OPEN, strings, WIDE_PANE_OPEN, withSpend } from './shared'
+import { live, NO_SPENDING, PANE, PANE_OPEN, strings, withSpend } from './shared'
 import type { CacheTtl } from './shared'
 import { effortOf, endSubagent, registerSubagents } from './subagents'
 import { RULES, SECTION_ID, takesRules } from './system'
@@ -32,18 +30,10 @@ export const register: Register = on => {
     const openCount = (await read($, decisions)).length
     const noteCount = (await read($, notes)).length
     const body = await next(e)
-    const changeCount = changedCount()
-    const show = async (id: SessionPanelTab) => {
-      // The pane is wide while a diff or a file shows. Leaving Changes closes its diff; Files keeps its files.
-      const wasWide = (id !== 'changes' && dropDiff()) || (active === 'files' && isFileShown())
-      const isWide = id === 'files' && isFileShown()
-      if (isWide !== wasWide) void $.ui.open(isWide ? WIDE_PANE_OPEN : PANE_OPEN)
-      await update($, tab, () => id)
-    }
 
     const item = (id: SessionPanelTab, label: string) => (
       <Box marginRight={2}>
-        <Button plain key={`tab-${id}`} onPress={() => void show(id)}>
+        <Button plain key={`tab-${id}`} onPress={() => void update($, tab, () => id)}>
           <Text bold={active === id} color={active === id ? 'claude' : undefined} dimColor={active !== id}>
             {label}
           </Text>
@@ -58,8 +48,6 @@ export const register: Register = on => {
           {item('explain', chatCount ? `Explain ${chatCount}` : 'Explain')}
           {item('decisions', openCount ? `Decisions ${openCount}` : 'Decisions')}
           {item('know', noteCount ? `Know ${noteCount}` : 'Know')}
-          {item('changes', changeCount ? `Changes ${changeCount}` : 'Changes')}
-          {item('files', 'Files')}
         </Box>
         {body}
       </Box>
@@ -68,7 +56,7 @@ export const register: Register = on => {
 
   // Interactive sessions only: the panel, its command and the tool it serves.
   on('session.start', { isInteractive: true }, async ($, e, next) => {
-    await $.command.register({ name: 'panel', description: 'Toggle the session panel (overview, explain chats, decisions, notes to know, changes, files)' })
+    await $.command.register({ name: 'panel', description: 'Toggle the session panel (overview, explain chats, decisions, notes to know)' })
     await $.tool.register({ name: TOOL, description: DESCRIPTION, inputSchema: INPUT_SCHEMA, isDeferred: false })
     void $.ui.open(PANE_OPEN)
 
@@ -199,8 +187,6 @@ export const register: Register = on => {
   })
 
   registerOverview(on)
-  registerChanges(on)
-  registerFiles(on)
   registerExplain(on)
   registerDecisions(on)
   registerKnow(on)

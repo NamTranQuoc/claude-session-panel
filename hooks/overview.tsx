@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { ConfigRow, On, RenderChildren, SessionUsage } from 'claude-code'
 
 import type { SessionPanelSpending, SessionPanelTab } from '../types'
-import { ago, bar, clock, commandDir, level, parseCi, repoDirs, repoOf, repoTree, scanArgs, TERMINAL, toolSummary, until } from './overview-data'
-import type { AgentView, Picker, Repo, Todo } from './overview-data'
+import { ago, bar, commandDir, level, parseCi, repoDirs, repoOf, repoTree, scanArgs, until } from './overview-data'
+import type { Picker, Repo } from './overview-data'
 import { EFFORTS, fit, INHERIT, live, MODELS, NO_SPENDING, PANE, paneSpend, spendingSince, tokens } from './shared'
 import type { CacheTtl } from './shared'
 
@@ -13,22 +13,18 @@ const agentEffort = atom({ plugin: 'session-panel', key: 'agentEffort' } as cons
 const spend = atom({ plugin: 'session-panel', key: 'spend' } as const, NO_SPENDING as SessionPanelSpending)
 const cacheTtl = atom({ plugin: 'session-panel', key: 'cacheTtl' } as const, '' as CacheTtl | '')
 
-const FAST_MS = 2000
+const USAGE_MS = 2000
 const GIT_CMD = /(^|[\s;&|(])(git|gh)\s/
 // Commands that can change what GitHub shows for the branch: its PR and checks. A push or a branch
 // change, or a gh call that writes; local commits and gh reads do not.
 const REMOTE_CMD = /(^|[\s;&|(])(git\s+(-C\s+\S+\s+)?(push|checkout|switch)\b|gh\s+(pr\s+(create|merge|close|reopen|ready|edit|checkout)|run\s+rerun|workflow\s+run)\b)/
 const GH_GAP_MS = 60000
-// Calls that may change files on disk: the Changes tab reads them again.
-const FILE_TOOLS = new Set<string>(['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
-const MAX_AGENTS = 8
 
 // The Overview tab: MODEL, GIT and SUBAGENTS frames, and the data behind them.
 export const registerOverview = (on: On) => {
   let repos: Repo[] = []
   // The session folder: the tree's top.
   let root = ''
-  const agents = new Map<string, AgentView>()
   const timers: { cancel: () => void }[] = []
   let usage: SessionUsage | undefined
   let isRefreshing = false
@@ -43,16 +39,6 @@ export const registerOverview = (on: On) => {
   const settings = new Map<'model' | 'effort', ConfigRow>()
   let openPicker: Picker | undefined
   let debounce: { cancel: () => void } | undefined
-
-  const view = (id: string, now: number): AgentView => {
-    let one = agents.get(id)
-    if (!one) {
-      one = { id, label: id.slice(0, 8), type: '', status: 'running', startedAt: now, tools: 0, lastTool: '', todos: [] }
-      agents.set(id, one)
-    }
-
-    return one
-  }
 
   // Interactive sessions only: a `-p` or SDK run draws no pane, so it reads no git or gh.
   on('session.start', { isInteractive: true }, async ($, e, next) => {
@@ -70,27 +56,6 @@ export const registerOverview = (on: On) => {
     root = await $.session.root()
     const home = await $.env.get('HOME')
     isScanSkipped = root === '/' || root === home
-
-    const refreshAgents = async () => {
-      const now = await $.clock.now()
-      const list = await $.agent.list()
-      const seen = new Set<string>()
-      for (const info of list) {
-        seen.add(info.id)
-        const one = view(info.id, now)
-        one.label = info.description || info.name || info.id.slice(0, 8)
-        one.type = info.type
-        one.status = info.status
-        if (TERMINAL.has(info.status) && one.endedAt === undefined) one.endedAt = now
-      }
-      for (const one of agents.values()) {
-        if (!seen.has(one.id) && one.endedAt === undefined) {
-          one.status = 'completed'
-          one.endedAt = now
-        }
-      }
-      while (agents.size > 20) agents.delete(agents.keys().next().value as string)
-    }
 
     const scan = async () => {
       if (isScanSkipped) {
@@ -111,8 +76,6 @@ export const registerOverview = (on: On) => {
             hasGh: true,
           },
       )
-      live.repos = repos
-      live.isChangesStale = true
     }
 
     const readGit = async (repo: Repo) => {
@@ -159,27 +122,22 @@ export const registerOverview = (on: On) => {
       })
     }
 
-    // Agents and usage every 2 s (local calls), only while Overview shows; hidden, agents alone while
-    // one runs, so its end time stays right. The pane redraws when they change, while a subagent runs
-    // (its clock ticks) or every 30 s for the "ago" labels.
+    // Model and usage every 2 s (local calls), only while Overview shows. The pane redraws when they change,
+    // or every 30 s for the "ago" labels.
     let lastSeen = ''
     let tick = 0
-    const fast = async () => {
+    const readUsage = async () => {
       try {
         const isShown = (await read($, tab)) === 'overview' && (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced && p.isShown)
-        const isRunning = [...agents.values()].some(a => a.endedAt === undefined)
-        if (!isShown && !isRunning) return
-        await refreshAgents()
         if (!isShown) return
         live.model = await $.session.model()
         usage = await $.session.usage()
         // The spend counts from the session's start; a /clear moves it, and the sums start over with it.
         const startedAt = usage.startedAt
         await update($, spend, s => spendingSince(s, startedAt))
-        const seen = JSON.stringify([live.model, usage, [...agents.values()]])
-        const isTicking = [...agents.values()].some(a => a.endedAt === undefined)
+        const seen = JSON.stringify([live.model, usage])
         tick += 1
-        if (seen !== lastSeen || isTicking || tick % 15 === 0) $.ui.invalidate('ui.render')
+        if (seen !== lastSeen || tick % 15 === 0) $.ui.invalidate('ui.render')
         lastSeen = seen
       } catch (err) {
         $.ui.log(`session-panel: ${String(err)}`, { to: 'debug' })
@@ -224,28 +182,17 @@ export const registerOverview = (on: On) => {
     })
 
     refreshAll()
-    void fast()
-    timers.push($.clock.every(FAST_MS, () => void fast()))
+    void readUsage()
+    timers.push($.clock.every(USAGE_MS, () => void readUsage()))
 
     return next(e)
   })
 
-  on('tool.call', async ($, e, next) => {
-    if (e.agentId !== undefined) {
-      const one = view(e.agentId, await $.clock.now())
-      const raw = e as unknown as Record<string, unknown>
-      one.tools += 1
-      if (e.tool === 'TodoWrite') {
-        one.todos = (raw.todos as Todo[]) ?? []
-      } else {
-        one.lastTool = toolSummary(raw)
-      }
-    }
-    const command = e.tool === 'Bash' ? String((e as unknown as Record<string, unknown>).command ?? '') : ''
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const command = String(e.command ?? '')
     // Read before the call: a `cd` in the command moves the session's directory.
-    const cwd = command && GIT_CMD.test(command) ? await $.session.cwd() : ''
+    const cwd = GIT_CMD.test(command) ? await $.session.cwd() : ''
     const ran = await next(e)
-    if (FILE_TOOLS.has(e.tool)) live.isChangesStale = true
     // A `git` or `gh` call refreshes its own repo 3 s after the last one; gh only after a command that can
     // change what GitHub shows, at most once a minute per repo. Repos outside the session folder are skipped.
     if (cwd) {
@@ -388,11 +335,9 @@ export const registerOverview = (on: On) => {
       </Box>
     )
 
-    // ── AGENTS ──
-    const all = [...agents.values()].sort((a, b) => Number(!!a.endedAt) - Number(!!b.endedAt) || b.startedAt - a.startedAt)
-    const running = all.filter(a => !a.endedAt).length
+    // ── SUBAGENTS ──
     // The model and effort subagents spawned from now on get, unless the request names its own.
-    const agentPickers = [
+    const agentRows = [
       <Box>
         <Text dimColor>model </Text>
         {dropdown('agentModel', subModel, true)}
@@ -408,37 +353,6 @@ export const registerOverview = (on: On) => {
         void $.store.set('agentEffort', arg)
       }),
     ]
-    const agentRows = all.length === 0
-      ? [<Text dimColor>no subagents yet</Text>]
-      : all.slice(0, MAX_AGENTS).map(a => {
-          const isDone = a.endedAt !== undefined
-          const icon = a.status === 'failed' || a.status === 'killed' ? '✗' : isDone ? '✓' : '●'
-          const color = a.status === 'failed' || a.status === 'killed' ? 'error' : isDone ? 'success' : 'warning'
-          const total = a.todos.length
-          const finished = a.todos.filter(t => t.status === 'completed').length
-
-          return (
-            <Box flexDirection="column">
-              <Box justifyContent="space-between">
-                <Text><Text color={color}>{icon} </Text><Text bold>{fit(a.label, width - 14)}</Text></Text>
-                <Text dimColor>{clock((a.endedAt ?? now) - a.startedAt)}</Text>
-              </Box>
-              {total > 0 ? (
-                <Text>
-                  <Text color={isDone ? 'success' : 'permission'}>{bar((finished / total) * 100, 12)}</Text>
-                  <Text dimColor> {finished}/{total} tasks</Text>
-                </Text>
-              ) : null}
-              {a.todos.slice(0, 6).map(t => (
-                <Text dimColor={t.status !== 'in_progress'} color={t.status === 'in_progress' ? 'warning' : undefined}>
-                  {t.status === 'completed' ? '  ✓ ' : t.status === 'in_progress' ? '  ▶ ' : '  ○ '}{fit(t.status === 'in_progress' ? (t.activeForm ?? t.content) : t.content, width - 4)}
-                </Text>
-              ))}
-              {!isDone && a.lastTool ? <Text dimColor>{'  '}{fit(`${a.tools} tools · ${a.lastTool}`, width - 2)}</Text> : null}
-              {isDone && total === 0 ? <Text dimColor>{'  '}{a.tools} tools · {a.type}</Text> : null}
-            </Box>
-          )
-        })
 
     // ── MODEL / USAGE ──
     const ctx = usage?.context
@@ -511,7 +425,7 @@ export const registerOverview = (on: On) => {
       <Box flexDirection="column">
         {frame('MODEL', 'claude', <Text dimColor>{''}</Text>, modelRows)}
         {frame('GIT', 'permission', gitRight, gitRows)}
-        {frame('SUBAGENTS', 'warning', <Text dimColor>{`${running} running · ${agents.size} total`}</Text>, [...agentPickers, ...agentRows])}
+        {frame('SUBAGENTS', 'warning', <Text dimColor>{''}</Text>, agentRows)}
       </Box>
     )
   })

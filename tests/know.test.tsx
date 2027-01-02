@@ -451,14 +451,13 @@ test('the on/off pick of the last session comes back', async ($, on) => {
   mock.clock(on)
   mock.store(on, { knowOn: true })
   mock.env(on, { HOME: '/home' })
-  // The rest of an interactive start, answered empty: no commands, settings, agents or repos.
+  // The rest of an interactive start, answered empty: no commands, settings or repos.
   on('command.register', () => ({ value: undefined }) as never)
   on('tool.register', () => ({ value: undefined }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }) as never)
   on('command.list', () => ({ value: [] }) as never)
   on('config.list', () => ({ value: [] }) as never)
   on('session.root', () => ({ value: '/' }) as never)
-  on('agent.list', () => ({ value: [] }) as never)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as never).catch(() => undefined)
   const ui = await $.ui.mount(PANE)
   await ui.press({ key: 'tab-know' })

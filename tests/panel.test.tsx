@@ -62,7 +62,6 @@ test('a refresh draws each answer as it lands, a slow gh holding back no other',
   on('command.list', () => ({ value: [] }) as never)
   on('config.list', () => ({ value: [] }) as never)
   on('session.root', () => ({ value: '/w' }) as never)
-  on('agent.list', () => ({ value: [] }) as never)
   on('ui.panes', () => ({ value: [] }))
   // A find draws the pane afresh, so what counts is that the panel asked for a redraw by itself.
   let isLanded = false

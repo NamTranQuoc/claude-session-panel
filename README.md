@@ -1,15 +1,13 @@
 # claude-session-panel
 
-A Claude Code mod that docks a panel to the right of the transcript, with six tabs:
+A Claude Code mod that docks a panel to the right of the transcript, with four tabs:
 
 | Tab | Holds |
 | --- | --- |
-| **Overview** | MODEL (model, effort, context %, 5-hour and 7-day rate limits, cost), GIT (each repo's branch, changes, PR, CI) and SUBAGENTS (each subagent's progress, plus the model and effort new subagents get) |
+| **Overview** | MODEL (model, effort, context %, 5-hour and 7-day rate limits, cost), GIT (each repo's branch, changes, PR, CI) and SUBAGENTS (the model and effort new subagents get) |
 | **Explain** | Side chats about the session: ask as many follow-up questions as you like; answers are brief and nothing is ever run or changed |
 | **Decisions** | The numbered questions (D1, D2, …) the main agent needs you to settle; answer them and submit the answers back |
 | **Know** | Notes a side check finds worth knowing during long tasks (a decision you may have missed, a cost, a constraint); off until you turn it on |
-| **Changes** | Each repo's uncommitted changes as a folder tree; press a file to read its diff |
-| **Files** | The session folder as a tree; find a file by name and read it with colors and line numbers |
 
 It also gives the main agent its working rules: questions go to Decisions, and work goes to subagents only when you decide to delegate it.
 
@@ -37,7 +35,7 @@ Requirements:
 ## Use
 
 - The pane opens by itself when an interactive session starts, on a wide enough terminal (see Requirements). `/panel` closes it when it is drawn, on show or behind another pane's tab; otherwise `/panel` opens it, which places it at any width.
-- The tab bar on top switches tabs. `Explain 2`, `Decisions 3`, `Know 1` and `Changes 5` count open chats, open decisions, unanswered notes and changed files.
+- The tab bar on top switches tabs. `Explain 2`, `Decisions 3` and `Know 1` count open chats, open decisions and unanswered notes.
 
 ### Overview
 
@@ -102,36 +100,12 @@ The panel adds a fixed section to the system prompt of every session with a term
 - **session** is what the session has cost, as `/cost` totals it, with `i/o`: the input and output tokens of the session's own requests, main loop and subagents (input counts cached and uncached).
 - **pane** is what the panel's own requests used (Explain questions, Know checks and explanations): `~$` estimated from list prices (Fable 5.1, Opus 5.5, Sonnet 5.5; another model shows `–`), a cache write at 2x input for a 1-hour cache or 1.25x for 5 minutes (the lifetime Claude Code reports at a model switch; 1 hour until it does), and `i/o` tokens. Decisions makes no request of its own: its tool calls and Submit are part of the session. The two lines keep fixed columns so they compare at a glance, and both start over after `/clear`.
 - **PR / CI** come from `gh pr view`. Click the PR text to open the pull request, or the CI text to open its checks page, in your default browser (`open`, falling back to `xdg-open`; only `https://` links). CI is shown only for an open PR; a branch with no PR shows `no PR` and no CI.
-- **Subagent tasks** come from the subagent's `TodoWrite` calls: `x/y tasks`, ✓ done, ▶ doing, ○ waiting. A subagent that never calls `TodoWrite` shows only its tool count and last tool call, with tokens, passwords and API keys in it masked.
-
-### Changes
-
-- Every repo the GIT frame lists, with its changed files: staged, unstaged and untracked, each against the last commit (`HEAD`). A row reads `▾ repo  3 files  branch`, then its folders and files. A folder that holds only one folder is shown joined with it (`modules/connectors/infrastructure/`).
-- A file's color says its status: yellow modified, green added or untracked, red deleted (struck through) or in conflict, blue renamed or copied.
-- Press a repo or folder row to collapse or expand it. **Expand all** and **Collapse all** act on every repo; **↻** reads the changes again.
-- Press a file to show its diff in a box above the tree, `●` marking that file. Press the same file again, or **x** on the box, to close it; press another file to show that one instead. While a diff is open the pane widens to the widest the dock allows (45% of the terminal, unless you dragged its width yourself), and narrows back to its usual width when the diff closes or you switch tabs.
-- **Path** puts the full path in the chat box at the cursor (in quotes when it holds a space), keeping what you typed; keep typing right after. **Finder** shows the item in Finder without opening it (on Linux, its folder in the file manager). Both appear beside a file or folder row while the pointer is on it, and on the box of an open diff. A deleted file has no **Finder**.
-- A diff longer than 3,000 lines is cut at a hunk; a binary file says so. Up to 400 files per repo are listed, the rest counted.
-- The list is read when you open the tab, every 10 seconds while it shows, and within 2 seconds after Claude edits a file or runs a shell command. On another tab the count in the tab bar follows Claude's edits, at most every 10 seconds, while the pane is on show.
-
-### Files
-
-A read-only file viewer: nothing here edits a file.
-
-- The session folder as a tree. Press a folder to open or close it; **Collapse all** closes every one. Every file is listed, ignored and hidden ones too, except `.git` and `.DS_Store`. A name's color says its git status, as in Changes.
-- Press a file to read it in the tree's place, with syntax colors and line numbers. The pane widens while a file shows (45% of the terminal at most) and narrows back on the tree or another tab.
-- Open files line up as tabs above the text, up to 6 (a seventh closes the oldest). `●` marks them in the tree. **≡ Tree** goes back to the tree, opened down to the file you were reading; **x** closes the file on show.
-- **Path** and **Finder** work as in Changes: beside a file or folder row while the pointer is on it, and above an open file.
-- The field on top finds a file by name: type part of a name or path, press a match or Enter for the first one. `panel.ts:120` opens it at line 120; `:120` alone moves the open file there. Files git ignores are not searched; a folder without git is searched whole, except `node_modules`. The home folder or `/` without git is not searched.
-- Only the text scrolls: the field, the tabs and the file's path stay in place.
-- A file is drawn 2,000 lines at a time, with buttons for the lines before and after. The first 2 MB of a file is read; a binary file says so.
-- While the tab shows, the open folders and the file on show are read again every 5 seconds, so Claude's edits appear by themselves; **↻** reads them at once.
 
 ## Refresh
 
 | Data | When |
 | --- | --- |
-| Agents, model, usage | Every 2 s while Overview shows (local calls, no network); hidden, only agents, while one runs |
+| Model, usage | Every 2 s while Overview shows (local calls, no network) |
 | Repo list | When an interactive session starts; when you press **↻** |
 | Git status of one repo | 3 s after a `Bash` call runs `git` or `gh` in that repo (repos outside the session folder are skipped) |
 | PR and CI of one repo | Same trigger, only for a command that can change them (`git push`, `checkout`, `switch`; `gh pr create`, `merge`, `close`, `reopen`, `ready`, `edit`, `checkout`; `gh run rerun`; `gh workflow run`), at most once a minute per repo, and not for a repo `gh` could not read |
