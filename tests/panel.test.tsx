@@ -1,7 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { repoDirs, repoTree, scanArgs } from '../hooks/overview-data'
-import type { Repo } from '../hooks/overview-data'
+import { repoDirs, scanArgs } from '../hooks/overview-data'
 
 const PANE = {
   plugin: 'session-panel',
@@ -11,9 +10,6 @@ const PANE = {
   props: {} as never,
   viewport: { columns: 56, rows: 40, isDocked: true } as never,
 } as const
-
-const repo = (dir: string): Repo => ({ dir, name: dir, branch: 'main', dirty: 0, ahead: 0, behind: 0, hasGh: true })
-const drawn = (dirs: string[], root = '/w') => repoTree(dirs.map(repo), root).map(r => `${r.lead}${r.name}`)
 
 test('the pane draws the git, subagent and model frames', async ($, on) => {
   mock.clock(on)
@@ -35,21 +31,6 @@ test('past the cap the deepest repos go first', () => {
   const dirs = repoDirs([...deep, '/w/z'].map(d => `${d}/.git`).join('\n'))
   expect(dirs.length).toBe(30)
   expect(dirs).toContain('/w/z')
-})
-
-test('the repos draw as a tree, one-entry folders joined', () => {
-  expect(drawn(['/w'])).toEqual(['w'])
-  expect(drawn(['/w/a', '/w/g/x', '/w/g/y', '/w/h/z'])).toEqual(['w/', '├─ a', '├─ g/', '│  ├─ x', '│  └─ y', '└─ h/z'])
-  expect(drawn([])).toEqual([])
-
-  // A repo that holds repos keeps its own lines joined to them.
-  const rows = repoTree(['/w', '/w/a', '/w/a/n', '/w/b'].map(repo), '/w')
-  expect(rows.map(r => [r.lead, r.rest, r.name])).toEqual([
-    ['', '│ ', 'w'],
-    ['├─ ', '│  │ ', 'a'],
-    ['│  └─ ', '│     ', 'n'],
-    ['└─ ', '   ', 'b'],
-  ])
 })
 
 test('a refresh draws each answer as it lands, a slow gh holding back no other', async ($, on) => {
@@ -95,6 +76,9 @@ test('a refresh draws each answer as it lands, a slow gh holding back no other',
 
   expect(isAsked).toBe(true)
   expect(await ui.find({ type: 'Text', text: 'refreshing… ' })).toBeDefined()
+  // Each repo goes by its path under the session folder.
+  expect(await ui.find({ type: 'Text', text: 'a' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'g/b' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'branch-of-a' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'branch-of-b' })).toBeDefined()
   expect(await ui.find({ key: 'pr-/w/g/b' })).toBeDefined()

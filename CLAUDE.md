@@ -7,7 +7,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/hooks.json` — `{ "modules": ["./register.tsx"] }`, one path.
 - `hooks/register.tsx` — entry: the tab bar (outermost Pane hook), `session.start` for interactive sessions (`/panel`, the `decisions` tool, opening the pane), `/panel`, `prompt.compose`, `turn.start`, `turn.step`, `turn.complete`; then calls each `registerX(on)`.
 - `hooks/overview.tsx` — Overview tab: MODEL, GIT, SUBAGENTS frames, their timers and data (`session.start` for interactive sessions, `tool.call`, `classic.PreModelSwitch`, `classic.PostModelSwitch`).
-- `hooks/overview-data.ts` — the Overview's data shapes and helpers (formatting, `parseCi`, `commandDir`, `repoOf`, the scan's `scanArgs` / `repoDirs`, `repoTree`; no `$`).
+- `hooks/overview-data.ts` — the Overview's data shapes and helpers (formatting, `parseCi`, `commandDir`, `repoOf`, the scan's `scanArgs` / `repoDirs`; no `$`).
 - `hooks/explain.tsx` — Explain tab: chats and `$.model.fork` calls.
 - `hooks/decisions.tsx` — Decisions tab, the `decisions` tool's `tool.call`, `D<n>` mentions on `prompt.submit`.
 - `hooks/know.tsx` — Know tab: the note list and its answers, `session.start` (loads the on/off pick), `knowLive` (the checks' runtime state).
@@ -17,7 +17,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
 - `hooks/shared.ts` — constants, `live` (what hooks learn as the session runs), text helpers.
 - `types/index.d.ts` — the `$.state` contract (`PluginState['session-panel']`) and its value types.
 - `.claude-plugin/plugin.json` — manifest. `marketplace.json` — makes this repo installable.
-- `tests/` — `panel.test.tsx` (the Overview frames, the repo scan and tree, the refresh's redraws), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`).
+- `tests/` — `panel.test.tsx` (the Overview frames, the repo scan, the refresh's redraws), `tabs.test.tsx` (tabs, chats, decisions, rules, subagent picks), `know.test.tsx` (parser, outcomes, gate, notes, explanations, replies and Submit, the saved on/off pick), `spend.test.tsx` (prices, the MODEL frame's spend lines, the reset after `/clear`).
 - `tsconfig.json` — extends the types the engine lays in `.claude-plugin/types/` (gitignored, written on load).
 
 ## Rules the validator enforces
@@ -43,7 +43,7 @@ A Claude Code mod (function hooks, not a command-hooks plugin). One hooks module
   - `scan` runs `find` three levels deep for `.git` (`scanArgs`: the session folder, its children and theirs; `node_modules` pruned). `repoDirs` keeps 30, dropping the deepest first; `root` equal to `$HOME` or `/` sets `isScanSkipped` and scans nothing.
   - `refreshAll` (scan repos, then `git status` and `gh pr view` for every repo) runs at session start and from **↻** only. `isRefreshing` stops overlap; `gitAt` drives the "Ns ago" label.
   - After a `Bash` call matching `GIT_CMD`, `tool.call` finds its repo (`commandDir`: `git -C`, a leading `cd … &&`, else the session's directory read before the call; `repoOf`: the innermost scanned repo) and queues it in `pending`; 3 s after the last such call `refreshRepo` reads those repos' git status, and `gh` only when a queued command matched `REMOTE_CMD` (a push, a branch change, a gh write), the repo's `hasGh` is true and its `ghAt` is `GH_GAP_MS` (60 s) old. A directory outside every scanned repo is skipped. `refreshAll` reads every repo's git and gh side by side and invalidates after each answer, so a slow or failing one holds back no other row.
-  - The GIT frame draws `repoTree`: one row per repo or plain folder, `lead` before its name and `rest` before the lines under it; a one-entry folder joins its child.
+  - The GIT frame lists `repos` flat, in path order, each by its path under the session folder (the folder itself by its name).
   - `readGh` makes one `gh pr view` call; CI comes from its `statusCheckRollup` and is kept only for an `OPEN` PR. There is no `gh run list`.
   - The 2 s timer reads model and usage only while the pane is placed and shown on Overview. It invalidates only when that data changed, or every 15th tick (30 s, for the "ago" labels).
   - `spend` sums usage by who asked (`withSpend` in `shared.ts`): `session` from every `turn.step` result (main loop and subagents, priced by the result's model), `explain`, `knowCheck` and `knowExplain` after each `$.model.fork` (priced by `live.model`, the model a fork runs on). `usdOf` prices from `PRICES` (list prices; a cache write at 1.25x input for a 5-minute cache, 2x for 1 hour, at the session's TTL, the `cacheTtl` atom); a model not listed counts in `unpriced`. The sums count from the session's `startedAt` (`spendingSince`): each write reads `$.session.usage()` and passes it to `withSpend`, and the 2 s timer applies the same rule, so a `/clear` (`startedAt` moves) starts `spend` over at the first of them, whichever tab shows; `since` 0 only takes the first value.

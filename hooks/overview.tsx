@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ConfigRow, On, RenderChildren, SessionUsage } from 'claude-code'
 
 import type { SessionPanelSpending, SessionPanelTab } from '../types'
-import { ago, bar, commandDir, level, parseCi, repoDirs, repoOf, repoTree, scanArgs, until } from './overview-data'
+import { ago, bar, commandDir, level, parseCi, repoDirs, repoOf, scanArgs, until } from './overview-data'
 import type { Picker, Repo } from './overview-data'
 import { EFFORTS, fit, INHERIT, live, MODELS, NO_SPENDING, PANE, paneSpend, spendingSince, tokens } from './shared'
 import type { CacheTtl } from './shared'
@@ -23,8 +23,6 @@ const GH_GAP_MS = 60000
 // The Overview tab: MODEL, GIT and SUBAGENTS frames, and the data behind them.
 export const registerOverview = (on: On) => {
   let repos: Repo[] = []
-  // The session folder: the tree's top.
-  let root = ''
   const timers: { cancel: () => void }[] = []
   let usage: SessionUsage | undefined
   let isRefreshing = false
@@ -53,7 +51,7 @@ export const registerOverview = (on: On) => {
     }
 
     // The project root: unlike the session's directory, it does not follow the Bash tool's `cd`.
-    root = await $.session.root()
+    const root = await $.session.root()
     const home = await $.env.get('HOME')
     isScanSkipped = root === '/' || root === home
 
@@ -288,14 +286,7 @@ export const registerOverview = (on: On) => {
 
     const gitRows = repos.length === 0
       ? [<Text dimColor>{isScanSkipped ? 'home folder or / : not scanned' : 'no git repository under the session folder'}</Text>]
-      : repoTree(repos, root).map(({ lead, rest, name, repo: r }) => {
-          const title = (
-            <Text>
-              <Text dimColor>{lead}</Text>
-              <Text bold={!!r} dimColor={!r}>{fit(name, width - lead.length)}</Text>
-            </Text>
-          )
-          if (!r) return title
+      : repos.map(r => {
           const ciColor = r.ci?.state === 'pass' ? 'success' : r.ci?.state === 'fail' ? 'error' : 'warning'
           const ciIcon = r.ci?.state === 'pass' ? '✓' : r.ci?.state === 'fail' ? '✗' : '●'
           const ci = r.ci ? `  CI ${ciIcon} ${r.ci.done}/${r.ci.total}` : '  CI –'
@@ -303,16 +294,14 @@ export const registerOverview = (on: On) => {
 
           return (
             <Box flexDirection="column" marginBottom={0}>
-              {title}
+              <Text bold>{fit(r.name, width)}</Text>
               <Text>
-                <Text dimColor>{rest}</Text>
-                <Text color="permission">{fit(r.branch, width - rest.length - 18)}</Text>
+                <Text color="permission">{fit(r.branch, width - 18)}</Text>
                 <Text dimColor>{r.ahead ? ` ↑${r.ahead}` : ''}{r.behind ? ` ↓${r.behind}` : ''}{r.dirty ? ` ±${r.dirty}` : ' clean'}</Text>
               </Text>
               <Box>
-                <Text dimColor>{rest}</Text>
                 {r.pr ? (
-                  <Button plain key={`pr-${r.dir}`} label={fit(pr, width - rest.length - ci.length)} onPress={() => openUrl(r.pr?.url)} />
+                  <Button plain key={`pr-${r.dir}`} label={fit(pr, width - ci.length)} onPress={() => openUrl(r.pr?.url)} />
                 ) : (
                   <Text dimColor>{r.hasGh ? 'no PR' : 'no gh / not on GitHub'}</Text>
                 )}
